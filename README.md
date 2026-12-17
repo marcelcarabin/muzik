@@ -91,8 +91,12 @@ Leaving the UI with `q` keeps the music playing; `muzik` reopens it.
 
 ## Last.fm
 
-Run `muzik lastfm-login`. It asks for the API key and shared secret of a Last.fm API account that you create at <https://www.last.fm/api/account/create>, then walks through authorization. Nothing is sent to Last.fm before you do this.
+Run `muzik lastfm-login`. It asks for the API key and shared secret of a Last.fm API account that you create at <https://www.last.fm/api/account/create>, then walks through authorization. Nothing is sent to Last.fm before you do this. The key, secret and session key are stored unencrypted in `~/.muzik/lastfm.json`, which is created with mode 0600.
 
 ## Network use
 
 Searches and downloads go through `yt-dlp` (YouTube). The player also contacts i.ytimg.com (thumbnails), the radio-browser directory, itunes.apple.com (metadata), lrclib.net (lyrics) and, if configured, ws.audioscrobbler.com (Last.fm).
+
+## License
+
+MIT. See `LICENSE`.

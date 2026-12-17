@@ -2,7 +2,9 @@
 name = "muzik"
 version = "0.1.0"
 edition = "2021"
-description = "Terminal music player with YouTube search and internet radio"
+description = "Terminal music player in Rust with a macOS menu bar widget"
+license = "MIT"
+repository = "https://github.com/marcelcarabin/muzik"
 
 [dependencies]
 ratatui = "0.29"

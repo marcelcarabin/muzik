@@ -200,17 +200,18 @@ fn open(shared: &Arc<Shared>) -> Result<(cpal::Stream, u32, String), String> {
                 let eq_rev = s.eq_rev.load(Relaxed);
                 if eq_rev != eq_seen {
                     eq_seen = eq_rev;
-                    filters.set(*s.eq.lock().unwrap());
+                    filters.set(*s.eq.lock().unwrap_or_else(|e| e.into_inner()));
                 }
-                let mut buf = s.buf.lock().unwrap();
+                let mut buf = s.buf.lock().unwrap_or_else(|e| e.into_inner());
                 let mut frames = 0u64;
                 let (mut peak_l, mut peak_r) = (0f32, 0f32);
                 for frame in data.chunks_mut(channels) {
-                    let (l, r) = if buf.len() >= 2 {
-                        frames += 1;
-                        (buf.pop_front().unwrap(), buf.pop_front().unwrap())
-                    } else {
-                        (0.0, 0.0)
+                    let (l, r) = match (buf.len() >= 2).then(|| (buf.pop_front(), buf.pop_front())) {
+                        Some((Some(l), Some(r))) => {
+                            frames += 1;
+                            (l, r)
+                        }
+                        _ => (0.0, 0.0),
                     };
                     let (l, r) = filters.run(l, r);
                     peak_l = peak_l.max(l.abs());
@@ -299,8 +300,8 @@ impl Player {
     /// Stop whatever is decoding and reset counters. Returns the new generation.
     fn halt(&self) -> u64 {
         let gen = self.shared.gen.fetch_add(1, Relaxed) + 1;
-        reap(&mut self.shared.children.lock().unwrap(), true);
-        self.shared.buf.lock().unwrap().clear();
+        reap(&mut self.shared.children.lock().unwrap_or_else(|e| e.into_inner()), true);
+        self.shared.buf.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.shared.eof.store(false, Relaxed);
         self.shared.started.store(false, Relaxed);
         self.shared.played.store(0, Relaxed);
@@ -353,7 +354,7 @@ impl Player {
 
     /// True when the decoder hit end of stream and everything was played.
     pub fn finished(&self) -> bool {
-        self.shared.eof.load(Relaxed) && self.shared.buf.lock().unwrap().len() < 2
+        self.shared.eof.load(Relaxed) && self.shared.buf.lock().unwrap_or_else(|e| e.into_inner()).len() < 2
     }
 
     pub fn position(&self) -> f64 {
@@ -385,7 +386,7 @@ impl Player {
     }
 
     pub fn set_eq(&self, eq: EqSettings) {
-        *self.shared.eq.lock().unwrap() = eq;
+        *self.shared.eq.lock().unwrap_or_else(|e| e.into_inner()) = eq;
         self.shared.eq_rev.fetch_add(1, Relaxed);
     }
 }
@@ -413,7 +414,7 @@ fn drain_stderr(child: &mut Child) -> (Arc<Mutex<String>>, thread::JoinHandle<()
     let handle = thread::spawn(move || {
         let mut all = String::new();
         let _ = stderr.read_to_string(&mut all);
-        *sink.lock().unwrap() = all;
+        *sink.lock().unwrap_or_else(|e| e.into_inner()) = all;
     });
     (text, handle)
 }
@@ -478,7 +479,7 @@ fn decode(shared: &Arc<Shared>, gen: u64, kind: &Kind, start: f64, rate: u32) ->
     children.push(child);
 
     {
-        let mut slot = shared.children.lock().unwrap();
+        let mut slot = shared.children.lock().unwrap_or_else(|e| e.into_inner());
         if shared.gen.load(Relaxed) != gen {
             reap(&mut children, true);
             return Ok(());
@@ -502,13 +503,13 @@ fn decode(shared: &Arc<Shared>, gen: u64, kind: &Kind, start: f64, rate: u32) ->
             if shared.gen.load(Relaxed) != gen {
                 break 'read;
             }
-            if shared.buf.lock().unwrap().len() < cap {
+            if shared.buf.lock().unwrap_or_else(|e| e.into_inner()).len() < cap {
                 break;
             }
             thread::sleep(Duration::from_millis(15));
         }
         {
-            let mut buf = shared.buf.lock().unwrap();
+            let mut buf = shared.buf.lock().unwrap_or_else(|e| e.into_inner());
             if shared.gen.load(Relaxed) != gen {
                 break;
             }
@@ -523,7 +524,7 @@ fn decode(shared: &Arc<Shared>, gen: u64, kind: &Kind, start: f64, rate: u32) ->
     }
 
     {
-        let mut slot = shared.children.lock().unwrap();
+        let mut slot = shared.children.lock().unwrap_or_else(|e| e.into_inner());
         if shared.gen.load(Relaxed) != gen {
             return Ok(());
         }
@@ -533,7 +534,7 @@ fn decode(shared: &Arc<Shared>, gen: u64, kind: &Kind, start: f64, rate: u32) ->
         // The first process in the chain has the most useful error.
         for (text, handle) in drains {
             let _ = handle.join();
-            let text = text.lock().unwrap();
+            let text = text.lock().unwrap_or_else(|e| e.into_inner());
             if !text.trim().is_empty() {
                 return Err(last_line(&text, ""));
             }
